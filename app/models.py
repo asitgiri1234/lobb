@@ -5,6 +5,7 @@ from datetime import datetime
 from sqlalchemy import DateTime, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.constants import MAX_SHORT_CODE_LENGTH, MAX_URL_LENGTH
 from app.database import Base
 
 __all__ = ["Base", "TimestampMixin", "URL"]
@@ -37,12 +38,14 @@ class URL(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
 
-    original_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    # Length comes from app.constants so the request schema validates against
+    # exactly the size this column can hold.
+    original_url: Mapped[str] = mapped_column(String(MAX_URL_LENGTH), nullable=False)
 
     # Unique + indexed: the uniqueness is enforced by PostgreSQL rather than
     # by application logic, and the index is what makes lookup by code fast.
     short_code: Mapped[str] = mapped_column(
-        String(16),
+        String(MAX_SHORT_CODE_LENGTH),
         unique=True,
         index=True,
         nullable=False,

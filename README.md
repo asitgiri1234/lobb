@@ -2,8 +2,9 @@
 
 A URL shortening service built with **FastAPI**, **PostgreSQL** and **SQLAlchemy**.
 
-> **Status: Phase 3 — shortening and redirection working end to end.**
-> Create a link with `POST /shorten`, then follow it with `GET /{short_code}`.
+> **Status: Phase 4 — hardened.**
+> Shortening and redirection work end to end, with strict input validation,
+> centralised exception handling and a fully documented OpenAPI schema.
 > Click analytics are not implemented yet.
 
 ---
@@ -33,6 +34,8 @@ lobb/
 │   ├── models.py          # SQLAlchemy ORM models (URL table)
 │   ├── schemas.py         # Pydantic request/response schemas
 │   ├── crud.py            # Database access layer
+│   ├── constants.py       # Column sizes + canonical error messages
+│   ├── exceptions.py      # Domain exceptions + global handlers
 │   ├── utils.py           # Short code generation
 │   └── routers/
 │       ├── __init__.py
@@ -203,6 +206,42 @@ curl -L http://localhost:8000/abc123
 
 ---
 
+## Errors
+
+Every handled failure returns the same JSON shape:
+
+```json
+{
+  "detail": "Short code not found."
+}
+```
+
+| Status | When                                                              |
+| ------ | ----------------------------------------------------------------- |
+| `404`  | The short code does not exist                                     |
+| `422`  | Request body failed validation (see below)                        |
+| `500`  | Unexpected internal fault — details are logged, never returned    |
+| `503`  | Database unreachable, or no unique code could be generated        |
+
+`422` responses come from FastAPI's built-in validation and carry the standard
+per-field `detail` array identifying exactly which field failed and why.
+
+### Input validation rules
+
+| Rule                                     | Result if violated |
+| ---------------------------------------- | ------------------ |
+| `url` must be present                    | `422`              |
+| `url` must be a valid absolute URL       | `422`              |
+| `url` scheme must be `http` or `https`   | `422`              |
+| `url` must be ≤ 2048 characters          | `422`              |
+| No unrecognised fields in the body       | `422`              |
+
+The 2048-character limit matches the `urls.original_url` column exactly — both
+read the same constant from `app/constants.py`, so validation can never drift
+from what the database can store.
+
+---
+
 ## Environment Variables
 
 | Variable            | Default          | Description                                        |
@@ -234,5 +273,6 @@ committed template.
 - [x] **Phase 1** — Project scaffold, configuration, database connection, root endpoint
 - [x] **Phase 2** — URL model, Alembic migration, `POST /shorten`
 - [x] **Phase 3** — Redirect endpoint (`GET /{short_code}`)
-- [ ] **Phase 4** — Analytics (click tracking)
-- [ ] **Phase 5** — Tests, Docker, deployment
+- [x] **Phase 4** — Validation, exception handling, response models, API docs
+- [ ] **Phase 5** — Analytics (click tracking)
+- [ ] **Phase 6** — Tests, Docker, deployment

@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import check_database_connection
+from app.exceptions import register_exception_handlers
 from app.routers import health, urls
 
 logging.basicConfig(
@@ -16,6 +17,19 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+# Descriptions for the groups the endpoints are filed under in /docs. The tag
+# names must match the ones declared on each APIRouter.
+TAGS_METADATA: list[dict[str, str]] = [
+    {
+        "name": "health",
+        "description": "Liveness and readiness probes for monitoring.",
+    },
+    {
+        "name": "urls",
+        "description": "Create short links and resolve them back to their originals.",
+    },
+]
 
 
 @asynccontextmanager
@@ -44,8 +58,11 @@ def create_app() -> FastAPI:
         docs_url="/docs",
         redoc_url="/redoc",
         openapi_url="/openapi.json",
+        openapi_tags=TAGS_METADATA,
         lifespan=lifespan,
     )
+
+    register_exception_handlers(application)
 
     application.add_middleware(
         CORSMiddleware,

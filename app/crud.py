@@ -12,14 +12,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.exceptions import ShortCodeCollisionError
 from app.models import URL
 from app.utils import generate_short_code
 
 logger = logging.getLogger(__name__)
-
-
-class ShortCodeCollisionError(RuntimeError):
-    """Raised when a unique short code could not be generated."""
 
 
 def get_url_by_short_code(db: Session, short_code: str) -> URL | None:
@@ -52,7 +49,10 @@ def create_short_url(db: Session, original_url: str) -> URL:
         db.refresh(url)
         return url
 
-    raise ShortCodeCollisionError(
-        f"Could not generate a unique short code after "
-        f"{settings.SHORT_CODE_MAX_ATTEMPTS} attempts."
+    # Exhausting the retry budget is effectively impossible at any realistic
+    # row count, so treat it as a service fault rather than a client error.
+    logger.error(
+        "Exhausted %d short code generation attempts.",
+        settings.SHORT_CODE_MAX_ATTEMPTS,
     )
+    raise ShortCodeCollisionError()

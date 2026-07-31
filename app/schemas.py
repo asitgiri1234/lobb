@@ -5,7 +5,21 @@ independently of the database layout, and database columns are never leaked
 to clients by accident.
 """
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, UrlConstraints
+
+from app.constants import MAX_URL_LENGTH
+
+# An absolute http(s) URL that is guaranteed to fit the ``urls.original_url``
+# column. Pydantic's stock HttpUrl allows up to 2083 characters, which is
+# wider than the column, so the limit is restated here against the shared
+# constant: an over-long URL is now rejected with a 422 at the edge instead
+# of failing mid-INSERT.
+ShortenableUrl = Annotated[
+    HttpUrl,
+    UrlConstraints(max_length=MAX_URL_LENGTH, allowed_schemes=["http", "https"]),
+]
 
 
 class BaseSchema(BaseModel):
@@ -14,18 +28,45 @@ class BaseSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ErrorResponse(BaseSchema):
+    """The shape every error in this API returns.
+
+    Declaring it as a real model means the failure cases show up in the
+    OpenAPI schema and Swagger UI, rather than clients discovering them by
+    trial and error.
+    """
+
+    detail: str = Field(
+        description="Human-readable description of what went wrong.",
+        examples=["Short code not found."],
+    )
+
+
 class StatusResponse(BaseSchema):
     """Payload returned by the root endpoint."""
 
-    status: str = Field(default="running", examples=["running"])
+    status: str = Field(
+        default="running",
+        description="Liveness indicator for the service.",
+        examples=["running"],
+    )
 
 
 class HealthResponse(BaseSchema):
     """Payload returned by the health-check endpoint."""
 
-    status: str = Field(examples=["ok"])
-    version: str = Field(examples=["0.1.0"])
-    environment: str = Field(examples=["development"])
+    status: str = Field(
+        description="Overall service status.",
+        examples=["ok"],
+    )
+    version: str = Field(
+        description="Running application version.",
+        examples=["0.1.0"],
+    )
+    environment: str = Field(
+        description="Deployment environment name.",
+        examples=["development"],
+    )
     database: str = Field(
         description="Result of a live connectivity check.",
         examples=["connected"],
@@ -35,8 +76,16 @@ class HealthResponse(BaseSchema):
 class ShortenRequest(BaseSchema):
     """Body of ``POST /shorten``."""
 
-    url: HttpUrl = Field(
-        description="The absolute URL to shorten.",
+    # extra="forbid" rejects unrecognised keys outright. A client that sends
+    # {"urls": ...} or a misspelled field gets told so, instead of silently
+    # having it dropped and wondering why nothing happened.
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    url: ShortenableUrl = Field(
+        description=(
+            "The absolute URL to shorten. Must use the http or https scheme "
+            f"and be at most {MAX_URL_LENGTH} characters."
+        ),
         examples=["https://example.com"],
     )
 
