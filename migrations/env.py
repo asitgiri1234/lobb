@@ -15,9 +15,9 @@ from sqlalchemy import engine_from_config, pool
 # Make the ``app`` package importable when Alembic is run from any directory.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app import models  # noqa: E402,F401  (imported for its side effect: model registration)
 from app.config import settings  # noqa: E402
 from app.database import Base  # noqa: E402
-from app import models  # noqa: E402,F401  (imported for its side effect: model registration)
 
 config = context.config
 

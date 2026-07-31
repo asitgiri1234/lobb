@@ -24,7 +24,6 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "URL Shortener API"
     PROJECT_DESCRIPTION: str = "A URL shortening service built with FastAPI."
     VERSION: str = "0.1.0"
-    API_V1_PREFIX: str = "/api/v1"
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
 

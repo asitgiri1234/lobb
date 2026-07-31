@@ -39,7 +39,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     The database is probed once at boot so a misconfigured connection shows
     up immediately in the logs instead of on the first real request.
     """
-    logger.info("Starting %s v%s (%s)", settings.PROJECT_NAME, settings.VERSION, settings.ENVIRONMENT)
+    logger.info(
+        "Starting %s v%s (%s)",
+        settings.PROJECT_NAME,
+        settings.VERSION,
+        settings.ENVIRONMENT,
+    )
     check_database_connection()
     yield
     logger.info("Shutting down %s", settings.PROJECT_NAME)
@@ -64,10 +69,13 @@ def create_app() -> FastAPI:
 
     register_exception_handlers(application)
 
+    # allow_credentials must stay False while origins is "*": the CORS spec
+    # forbids that combination, and browsers reject the response outright.
+    # To support credentialed requests, list explicit origins instead.
     application.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
-        allow_credentials=True,
+        allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
     )

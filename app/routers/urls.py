@@ -33,7 +33,10 @@ router = APIRouter(tags=["urls"])
         },
         503: {
             "model": ErrorResponse,
-            "description": "A unique short code could not be generated, or the database is unreachable.",
+            "description": (
+                "A unique short code could not be generated, or the "
+                "database is unreachable."
+            ),
         },
     },
 )

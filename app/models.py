@@ -8,27 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.constants import MAX_SHORT_CODE_LENGTH, MAX_URL_LENGTH
 from app.database import Base
 
-__all__ = ["Base", "TimestampMixin", "URL"]
-
-
-class TimestampMixin:
-    """Adds database-managed ``created_at`` / ``updated_at`` columns.
-
-    The defaults are evaluated by PostgreSQL (``now()``) rather than by
-    Python, so timestamps stay correct regardless of the app server's clock.
-    """
-
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        onupdate=func.now(),
-        nullable=False,
-    )
+__all__ = ["Base", "URL"]
 
 
 class URL(Base):

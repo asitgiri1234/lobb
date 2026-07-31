@@ -76,10 +76,11 @@ class HealthResponse(BaseSchema):
 class ShortenRequest(BaseSchema):
     """Body of ``POST /shorten``."""
 
-    # extra="forbid" rejects unrecognised keys outright. A client that sends
-    # {"urls": ...} or a misspelled field gets told so, instead of silently
-    # having it dropped and wondering why nothing happened.
-    model_config = ConfigDict(from_attributes=True, extra="forbid")
+    # Merged with BaseSchema's config by Pydantic, so only the addition is
+    # restated here. extra="forbid" rejects unrecognised keys outright: a
+    # client that sends {"urls": ...} or a misspelled field is told so,
+    # instead of having it silently dropped.
+    model_config = ConfigDict(extra="forbid")
 
     url: ShortenableUrl = Field(
         description=(
