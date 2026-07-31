@@ -2,9 +2,9 @@
 
 A URL shortening service built with **FastAPI**, **PostgreSQL** and **SQLAlchemy**.
 
-> **Status: Phase 2 — shortening implemented.**
-> Configuration, database wiring, the `urls` table and `POST /shorten` are in
-> place. Redirection (`GET /{short_code}`) is not implemented yet.
+> **Status: Phase 3 — shortening and redirection working end to end.**
+> Create a link with `POST /shorten`, then follow it with `GET /{short_code}`.
+> Click analytics are not implemented yet.
 
 ---
 
@@ -37,7 +37,7 @@ lobb/
 │   └── routers/
 │       ├── __init__.py
 │       ├── health.py      # Root + health-check endpoints
-│       └── urls.py        # POST /shorten
+│       └── urls.py        # POST /shorten, GET /{short_code}
 ├── migrations/
 │   ├── env.py             # Alembic environment (URL + metadata from app)
 │   └── versions/          # Migration scripts
@@ -123,6 +123,7 @@ The API is now available at <http://127.0.0.1:8000>.
 | `GET`  | `/`        | Service status                                |
 | `GET`  | `/health`  | App metadata + live database connectivity     |
 | `POST` | `/shorten` | Create a short link                           |
+| `GET`  | `/{short_code}` | Redirect to the original URL             |
 | `GET`  | `/docs`    | Swagger UI                                    |
 | `GET`  | `/redoc`   | ReDoc                                         |
 
@@ -178,6 +179,28 @@ curl -X POST http://localhost:8000/shorten \
   -d '{"url": "https://example.com"}'
 ```
 
+**`GET /{short_code}`** → `307 Temporary Redirect`
+
+Looks the code up in PostgreSQL and redirects to the stored URL via the
+`Location` header. A temporary redirect is used rather than `301` so browsers
+do not cache the mapping — the link stays revocable.
+
+| Code  | Meaning                                 |
+| ----- | --------------------------------------- |
+| `307` | Redirecting to the original URL         |
+| `404` | No link exists for this short code      |
+
+```bash
+# Show the redirect without following it
+curl -i http://localhost:8000/abc123
+
+# Follow it to the destination
+curl -L http://localhost:8000/abc123
+```
+
+> This route is a catch-all on the root path, so it is registered last. `/`,
+> `/health`, `/docs` and `/openapi.json` are matched before it.
+
 ---
 
 ## Environment Variables
@@ -210,6 +233,6 @@ committed template.
 
 - [x] **Phase 1** — Project scaffold, configuration, database connection, root endpoint
 - [x] **Phase 2** — URL model, Alembic migration, `POST /shorten`
-- [ ] **Phase 3** — Redirect endpoint (`GET /{short_code}`)
+- [x] **Phase 3** — Redirect endpoint (`GET /{short_code}`)
 - [ ] **Phase 4** — Analytics (click tracking)
 - [ ] **Phase 5** — Tests, Docker, deployment
