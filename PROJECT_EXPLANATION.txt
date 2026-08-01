@@ -1,0 +1,424 @@
+================================================================================
+URL SHORTENER API - PROJECT EXPLANATION
+Repository: https://github.com/asitgiri1234/lobb
+================================================================================
+
+
+1. PROJECT OVERVIEW
+--------------------------------------------------------------------------------
+This project is a URL shortening service built with FastAPI and PostgreSQL.
+
+A client submits a long URL and receives a short code in return. Visiting that
+short code redirects the client to the original URL. Every link is stored in
+PostgreSQL, so codes remain valid across application restarts.
+
+The service exposes four endpoints: two health/status endpoints, one endpoint to
+create a short link, and one endpoint to resolve a short link and redirect.
+There is no user interface; the API is consumed directly or through the
+auto-generated Swagger documentation.
+
+
+2. TECHNOLOGY STACK
+--------------------------------------------------------------------------------
+FastAPI 0.115         Web framework. Provides routing, request validation and an
+                      automatically generated OpenAPI schema.
+
+PostgreSQL 13+        Relational database. Stores the URL records and enforces
+                      short code uniqueness.
+
+SQLAlchemy 2.0        ORM and database toolkit. Defines the table, manages the
+                      connection pool and provides request-scoped sessions.
+
+Pydantic v2           Request and response schemas. Validates all incoming data
+                      before it reaches application code.
+
+pydantic-settings     Loads and validates configuration from environment
+                      variables or a .env file at startup.
+
+Alembic 1.14          Database migrations. The urls table is created by a
+                      versioned migration, not by auto-creation at runtime.
+
+psycopg2-binary       PostgreSQL driver used by SQLAlchemy.
+
+Uvicorn               ASGI server used to run the application.
+
+python-dotenv         Reads the .env file (used by pydantic-settings).
+
+
+3. PROJECT STRUCTURE
+--------------------------------------------------------------------------------
+app/main.py           Application factory. Creates the FastAPI instance,
+                      registers exception handlers, adds CORS middleware,
+                      includes the routers, and runs a database connectivity
+                      check at startup.
+
+app/config.py         All configuration as a typed Settings class. Reads
+                      environment variables and builds the database connection
+                      string. Invalid values fail at startup.
+
+app/constants.py      Values shared across modules: column length limits and the
+                      canonical client-facing error messages.
+
+app/database.py       SQLAlchemy engine, session factory, the declarative Base
+                      class, and the get_db dependency that gives each request
+                      its own session.
+
+app/models.py         ORM model definitions. Contains the URL model, which maps
+                      to the urls table.
+
+app/schemas.py        Pydantic schemas defining the request and response format
+                      for every endpoint, kept separate from the ORM models.
+
+app/crud.py           Database access layer. Contains the functions that create
+                      a short URL and look one up by code.
+
+app/utils.py          Short code generation.
+
+app/exceptions.py     Application exception types and the global handlers that
+                      convert them into HTTP responses.
+
+app/routers/health.py Root and health-check endpoints.
+
+app/routers/urls.py   The shorten and redirect endpoints.
+
+migrations/           Alembic environment and migration scripts. The initial
+                      migration creates the urls table.
+
+alembic.ini           Alembic configuration. Contains no credentials; the
+                      database URL is supplied at runtime from app/config.py.
+
+requirements.txt      Pinned Python dependencies.
+
+.env.example          Template for local configuration. The real .env file is
+                      git-ignored and is never committed.
+
+
+4. API ENDPOINTS
+--------------------------------------------------------------------------------
+
+POST /shorten
+
+  Purpose
+    Accepts an absolute http or https URL, stores it with a newly generated
+    short code, and returns that code together with the full short URL.
+    Returns HTTP 201 Created.
+
+  Request example
+    POST /shorten
+    Content-Type: application/json
+
+    {
+      "url": "https://example.com"
+    }
+
+  Response example (201 Created)
+    {
+      "short_code": "fb4qGCk",
+      "short_url": "http://localhost:8000/fb4qGCk"
+    }
+
+  Note: each call creates a new record. Submitting the same URL twice returns
+  two different short codes. The service does not deduplicate URLs.
+
+
+GET /{short_code}
+
+  Purpose
+    Resolves a short code and redirects the caller to the original URL.
+
+  How the redirect works
+    The handler queries the urls table for a row matching the supplied code.
+    If a row is found, the service returns an HTTP 307 Temporary Redirect with
+    the original URL in the Location header. The response body is empty; the
+    client (usually a browser) then makes its own request to that address. The
+    service never fetches the destination itself.
+
+    Example response:
+      HTTP/1.1 307 Temporary Redirect
+      location: https://example.com/
+
+    A temporary redirect is used rather than a permanent one (301) because
+    browsers cache permanent redirects. With 307, every visit continues to
+    reach the service, so links remain revocable.
+
+    If no row matches the code, the service returns HTTP 404.
+
+
+Supporting endpoints
+
+GET /          Returns {"status": "running"}. Performs no database access.
+
+GET /health    Returns the application version, environment, and the result of
+               a live "SELECT 1" against PostgreSQL. Always returns HTTP 200;
+               the "database" field reports "connected" or "disconnected".
+
+GET /docs      Swagger UI.
+GET /redoc     ReDoc.
+
+
+5. DATABASE DESIGN
+--------------------------------------------------------------------------------
+The project uses a single table named "urls".
+
+  Column         Type                      Constraints
+  -------------  ------------------------  ------------------------------------
+  id             INTEGER                   Primary key, auto-increment
+  original_url   VARCHAR(2048)             NOT NULL
+  short_code     VARCHAR(16)               NOT NULL, UNIQUE, INDEXED
+  created_at     TIMESTAMP WITH TIME ZONE  NOT NULL, defaults to now()
+
+  id
+    Surrogate primary key. Used internally only; it is never exposed by the API.
+
+  original_url
+    The destination address. The 2048-character limit is defined once in
+    app/constants.py and imported by both the ORM model and the request schema,
+    so the validation limit and the column width cannot drift apart.
+
+  short_code
+    The generated code that identifies the link. The UNIQUE constraint is what
+    guarantees no two links share a code, and it is enforced by PostgreSQL
+    rather than by application logic. The index makes the redirect lookup an
+    index seek rather than a table scan, which matters because that query runs
+    on every visit to every link. The column is 16 characters wide, leaving
+    room to increase the configured code length without a migration.
+
+  created_at
+    Creation timestamp. The default is evaluated by PostgreSQL (now()) rather
+    than by Python, so timestamps stay consistent across multiple application
+    instances. The column is timezone-aware.
+
+The table is created by an Alembic migration (migrations/versions/), not by
+runtime auto-creation, so schema changes are versioned and reviewable.
+
+
+6. SHORT CODE GENERATION
+--------------------------------------------------------------------------------
+Codes are generated in app/utils.py from a base62 alphabet: the digits 0-9 and
+the letters a-z and A-Z. No punctuation is used, so a code is always safe to
+place in a URL path without escaping.
+
+The default length is 7 characters, configurable through SHORT_CODE_LENGTH. The
+setting is validated to stay between 6 and 8.
+
+Two decisions are worth explaining.
+
+  Randomness
+    Codes are drawn using secrets.choice rather than random.choice. The random
+    module is seeded from a predictable state, which means someone who collects
+    a few issued codes could compute the codes that follow and access other
+    users' links. The secrets module draws from the operating system's
+    cryptographic random source, so codes cannot be predicted this way.
+
+  Uniqueness
+    The service generates a code, attempts the insert, and lets the database
+    accept or reject it. If PostgreSQL rejects the insert because the unique
+    constraint was violated, the transaction is rolled back and a new code is
+    generated. This repeats up to SHORT_CODE_MAX_ATTEMPTS times (default 5).
+
+    The alternative approach - querying to check whether a code is free and then
+    inserting it - contains a race condition: two concurrent requests can both
+    find the same code unused, and one insert still fails. Letting the unique
+    constraint arbitrate is correct regardless of how many workers are running.
+
+    In practice collisions are extremely rare. Seven base62 characters give
+    roughly 3.5 trillion possible codes, so the retry loop functions as a safety
+    net rather than a routine code path.
+
+
+7. ERROR HANDLING
+--------------------------------------------------------------------------------
+Errors are converted into responses by global handlers registered in
+app/exceptions.py, so individual endpoints contain no error-handling code.
+Every handled failure returns the same JSON shape:
+
+    {"detail": "<message>"}
+
+Input validation (HTTP 422)
+    Validation is performed by Pydantic before any application code runs. The
+    request is rejected if:
+      - the "url" field is missing
+      - the value is not a valid absolute URL
+      - the scheme is not http or https
+      - the URL is longer than 2048 characters
+      - the body contains any field other than "url"
+
+    A 422 response uses FastAPI's standard validation format, which reports
+    which field failed and why. For example, submitting "ftp://example.com"
+    produces the message "URL scheme should be 'http' or 'https'".
+
+Invalid URLs
+    Because validation happens at the edge, an invalid URL never reaches the
+    database layer. Restricting the scheme to http and https also prevents
+    values such as "javascript:..." from being stored and later redirected to.
+
+Duplicate short codes
+    A duplicate code is not an error condition for the client. It is detected by
+    the database's unique constraint and handled internally by generating a new
+    code and retrying, as described in section 6. Only if every attempt fails
+    does the service return HTTP 503 with a message asking the client to retry.
+    (Duplicate URLs are not treated as duplicates at all - the same URL may be
+    shortened any number of times, each producing its own code.)
+
+Unknown short code (HTTP 404)
+    If the requested code does not exist, the service returns:
+
+      {"detail": "Short code not found."}
+
+    No format restriction is applied to the code in the URL path, so any
+    unresolvable code returns 404 rather than a validation error. Codes longer
+    than the column can store are answered directly, without a database query.
+
+Database and unexpected failures (HTTP 503 / 500)
+    An unhandled database error returns HTTP 503. Any other unexpected error
+    returns HTTP 500. In both cases the full exception, including the SQL
+    statement and stack trace, is written to the application log, while the
+    client receives only a generic message. Internal details are never included
+    in a response.
+
+
+8. HOW TO RUN THE PROJECT
+--------------------------------------------------------------------------------
+Prerequisites: Python 3.11 or newer, and PostgreSQL 13 or newer.
+
+  1. Clone the repository
+
+       git clone https://github.com/asitgiri1234/lobb.git
+       cd lobb
+
+  2. Create and activate a virtual environment
+
+       python -m venv .venv
+
+       Windows:        .venv\Scripts\activate
+       macOS / Linux:  source .venv/bin/activate
+
+  3. Install the requirements
+
+       pip install -r requirements.txt
+
+  4. Configure the environment
+
+       Windows:        copy .env.example .env
+       macOS / Linux:  cp .env.example .env
+
+       Edit .env and set POSTGRES_USER, POSTGRES_PASSWORD and the other
+       database values to match your installation. The .env file is
+       git-ignored and must not be committed.
+
+  5. Start PostgreSQL and create the database
+
+       Ensure the PostgreSQL service is running, then:
+
+         createdb -U postgres url_shortener
+
+       or, from within psql:
+
+         CREATE DATABASE url_shortener;
+
+       Then create the table by applying the migrations:
+
+         alembic upgrade head
+
+  6. Run the application
+
+       uvicorn app.main:app --reload
+
+       The API is served at http://127.0.0.1:8000
+
+  7. Open the Swagger documentation
+
+       http://127.0.0.1:8000/docs
+
+       The interactive documentation lists every endpoint, its request and
+       response format, and the status codes it can return. ReDoc is also
+       available at /redoc.
+
+  Quick check:
+
+       The simplest way to try the API is through the Swagger page above:
+       open POST /shorten, click "Try it out", and send a URL.
+
+       From a bash shell the equivalent request is:
+
+         curl -X POST http://localhost:8000/shorten \
+           -H "Content-Type: application/json" \
+           -d '{"url": "https://example.com"}'
+
+
+9. DESIGN DECISIONS
+--------------------------------------------------------------------------------
+Why FastAPI
+    A single Pydantic schema acts as the parser, the validator and the API
+    documentation at the same time. This removes the common problem of
+    validation rules and documentation drifting apart, because they are the same
+    object. Validation happens before application code runs, so endpoints
+    receive data that is already known to be well-formed. The framework is built
+    around standard Python type hints, which keeps the code readable and works
+    well with editor tooling, and the Swagger documentation is generated from
+    the code so it cannot become stale.
+
+Why PostgreSQL
+    The main reason is the unique constraint. The short code strategy depends on
+    the database reliably rejecting a duplicate code even when several requests
+    arrive at once, and PostgreSQL guarantees this. It also provides proper
+    timezone-aware timestamps, efficient B-tree indexing for the lookup path,
+    and transactional DDL so a failed migration does not leave the schema half
+    applied. SQLite was not used because its write locking makes it unsuitable
+    for concurrent writes.
+
+How the code is organised for maintainability
+    Each module has one responsibility, and each layer depends only on the one
+    below it:
+
+      routers  ->  schemas  ->  crud  ->  models  ->  database
+
+    Routers deal only with HTTP concerns and stay short. Database queries live
+    in crud.py, table definitions in models.py, and the wire format in
+    schemas.py. Keeping schemas separate from models means the API contract can
+    change without a migration, and no database column is exposed to clients by
+    accident.
+
+    Two supporting decisions follow the same principle. Error handling is
+    centralised in app/exceptions.py, so the mapping from a failure to a status
+    code is defined once rather than repeated in every endpoint. Configuration
+    is centralised in app/config.py and read from the environment, so no
+    credentials or environment-specific values appear in the source code.
+
+
+10. POSSIBLE FUTURE IMPROVEMENTS
+--------------------------------------------------------------------------------
+The following are not implemented. They are the natural next steps.
+
+  Custom aliases        Allow a client to supply its own short code instead of
+                        receiving a generated one.
+
+  Expiration dates      Add an expires_at column so links can be time-limited,
+                        and treat an expired link as not found.
+
+  Click analytics       Record each redirect (timestamp, referrer, user agent)
+                        in a separate table, and expose per-link statistics.
+
+  Authentication        Add API keys or JWT authentication so links belong to a
+                        user and can be listed, edited or deleted by their
+                        owner.
+
+  Rate limiting         Limit requests to POST /shorten to prevent abuse of the
+                        public endpoint.
+
+  Caching               Put Redis in front of the short code lookup, which is
+                        the most frequently executed query in the service.
+
+  Deduplication         Optionally return the existing code when a URL that has
+                        already been shortened is submitted again.
+
+  Automated tests       A pytest suite running against a disposable test
+                        database, executed in CI.
+
+  Containerisation      A Dockerfile and docker-compose setup bundling the
+                        application with PostgreSQL.
+
+
+================================================================================
+End of document.
+================================================================================
